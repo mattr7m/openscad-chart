@@ -1,19 +1,18 @@
+# Targets the oauth2-proxy only — the desktop's :3000 is reachable solely over the pod's
+# loopback, from the proxy.
 apiVersion: v1
 kind: Service
 metadata:
   name: {{ .Release.Name }}-gui
   labels:
-    app.kubernetes.io/name: openscad
-    app.kubernetes.io/instance: {{ .Release.Name }}
+    {{- include "openscad.labels" . | nindent 4 }}
     app.kubernetes.io/component: gui
 spec:
-  type: {{ .Values.service.type }}
+  type: ClusterIP
   ports:
-    - port: {{ .Values.service.port }}
-      targetPort: http
+    - port: 4180
+      targetPort: oauth2
       protocol: TCP
       name: http
   selector:
-    app.kubernetes.io/name: openscad
-    app.kubernetes.io/instance: {{ .Release.Name }}
-    app.kubernetes.io/component: gui
+    {{- include "openscad.guiSelector" . | nindent 4 }}

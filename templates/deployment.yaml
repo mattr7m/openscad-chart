@@ -1,46 +1,133 @@
+{{- if not .Values.image }}
+{{- fail "image is required (ghcr.io/mattr7m/openscad-gui@sha256:… from an openscad-images release)" }}
+{{- end }}
+{{- if not .Values.oauth2Proxy.clientId }}
+{{- fail "oauth2Proxy.clientId is required (the Pocket ID client for the GUI)" }}
+{{- end }}
+{{- if not .Values.oauth2Proxy.existingSecret }}
+{{- fail "oauth2Proxy.existingSecret is required (keys client-secret, cookie-secret)" }}
+{{- end }}
+# The OpenSCAD desktop (Selkies on 127.0.0.1:3000) behind an oauth2-proxy sidecar on 4180.
+# Only 4180 is exposed: the Service, Ingress and NetworkPolicy all point at it, so nothing
+# reaches the desktop without a Pocket ID login in the allowed group.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ .Release.Name }}-gui
   labels:
-    app.kubernetes.io/name: openscad
-    app.kubernetes.io/instance: {{ .Release.Name }}
+    {{- include "openscad.labels" . | nindent 4 }}
     app.kubernetes.io/component: gui
 spec:
-  replicas: {{ .Values.replicaCount }}
+  replicas: 1
+  # One desktop on an RWX volume: never run two sessions side by side during a rollout.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
-      app.kubernetes.io/name: openscad
-      app.kubernetes.io/instance: {{ .Release.Name }}
-      app.kubernetes.io/component: gui
+      {{- include "openscad.guiSelector" . | nindent 6 }}
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: openscad
-        app.kubernetes.io/instance: {{ .Release.Name }}
-        app.kubernetes.io/component: gui
+        {{- include "openscad.guiSelector" . | nindent 8 }}
     spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       securityContext:
-        fsGroup: 1000
+        fsGroup: {{ .Values.gui.pgid }}
         fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: gui
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
-          ports:
-            - name: http
-              containerPort: 3000
-              protocol: TCP
+          image: {{ .Values.image | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          # The s6 init needs root to set up the session, then drops the desktop to abc
+          # (PUID/PGID). Not hardened like the proxy: that is the image's run contract.
           env:
-            {{- range $k, $v := .Values.env }}
+            - name: PUID
+              value: {{ .Values.gui.puid | quote }}
+            - name: PGID
+              value: {{ .Values.gui.pgid | quote }}
+            {{- range $k, $v := .Values.gui.env }}
             - name: {{ $k }}
               value: {{ $v | quote }}
             {{- end }}
+          readinessProbe:
+            tcpSocket:
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          livenessProbe:
+            tcpSocket:
+              port: 3000
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            failureThreshold: 4
+          resources:
+            {{- toYaml .Values.gui.resources | nindent 12 }}
           volumeMounts:
             - name: projects
-              mountPath: /home/{{ .Values.env.NB_USER | default "openscad" }}/projects
+              mountPath: /openscad
+            - name: config
+              mountPath: /config
+            - name: shm
+              mountPath: /dev/shm
+        - name: oauth2-proxy
+          image: {{ .Values.oauth2Proxy.image | quote }}
+          args:
+            - --provider=oidc
+            - --provider-display-name=pocket-id
+            - --oidc-issuer-url={{ .Values.oauth2Proxy.issuerUrl }}
+            - --client-id={{ .Values.oauth2Proxy.clientId }}
+            - --redirect-url=https://{{ .Values.host }}/oauth2/callback
+            - --code-challenge-method=S256
+            - --scope=openid email profile groups
+            - --allowed-group={{ .Values.oauth2Proxy.allowedGroup }}
+            - --email-domain=*
+            - --upstream=http://127.0.0.1:3000/
+            - --http-address=0.0.0.0:4180
+            - --reverse-proxy=true
+            - --cookie-secure=true
+            - --cookie-name={{ .Values.oauth2Proxy.cookieName }}
+            - --skip-provider-button=true
+          env:
+            - name: OAUTH2_PROXY_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.oauth2Proxy.existingSecret }}
+                  key: client-secret
+            - name: OAUTH2_PROXY_COOKIE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.oauth2Proxy.existingSecret }}
+                  key: cookie-secret
+          ports:
+            - name: oauth2
+              containerPort: 4180
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: oauth2
+            periodSeconds: 15
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: oauth2
+            periodSeconds: 30
+            failureThreshold: 4
+          securityContext:
+            {{- include "openscad.containerSecurity" . | nindent 12 }}
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            readOnlyRootFilesystem: true
           resources:
-            {{- toYaml .Values.resources | nindent 12 }}
+            {{- toYaml .Values.oauth2Proxy.resources | nindent 12 }}
       {{- if .Values.service.mcp.enabled }}
         - name: mcp
           image: "{{ .Values.mcp.image.repository }}:{{ .Values.mcp.image.tag }}"
@@ -51,25 +138,17 @@ spec:
               protocol: TCP
           volumeMounts:
             - name: projects
-              mountPath: /home/{{ .Values.env.NB_USER | default "openscad" }}/projects
-      {{- end }}
-      {{- if .Values.nodeSelector }}
-      nodeSelector:
-        {{- toYaml .Values.nodeSelector | nindent 8 }}
-      {{- end }}
-      {{- if .Values.tolerations }}
-      tolerations:
-        {{- toYaml .Values.tolerations | nindent 8 }}
-      {{- end }}
-      {{- if .Values.affinity }}
-      affinity:
-        {{- toYaml .Values.affinity | nindent 8 }}
+              mountPath: /openscad
       {{- end }}
       volumes:
         - name: projects
-          {{- if $.Values.pvc.enabled }}
           persistentVolumeClaim:
             claimName: {{ .Release.Name }}-projects
-          {{- else }}
+        # Desktop state is per-pod: a fresh /config each start also re-seeds the image's
+        # autostart (the base copies it into /config only when absent).
+        - name: config
           emptyDir: {}
-          {{- end }}
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: {{ .Values.gui.shmSize }}
