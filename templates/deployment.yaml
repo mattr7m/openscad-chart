@@ -128,18 +128,6 @@ spec:
             readOnlyRootFilesystem: true
           resources:
             {{- toYaml .Values.oauth2Proxy.resources | nindent 12 }}
-      {{- if .Values.service.mcp.enabled }}
-        - name: mcp
-          image: "{{ .Values.mcp.image.repository }}:{{ .Values.mcp.image.tag }}"
-          command: {{ toYaml .Values.mcp.command | nindent 12 }}
-          ports:
-            - name: mcp
-              containerPort: {{ .Values.service.mcp.port }}
-              protocol: TCP
-          volumeMounts:
-            - name: projects
-              mountPath: /openscad
-      {{- end }}
       volumes:
         - name: projects
           persistentVolumeClaim:

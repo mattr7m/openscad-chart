@@ -16,3 +16,9 @@ allowPrivilegeEscalation: false
 capabilities:
   drop: ["ALL"]
 {{- end }}
+
+{{- define "openscad.mcpSelector" -}}
+app.kubernetes.io/name: openscad
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/component: mcp
+{{- end }}

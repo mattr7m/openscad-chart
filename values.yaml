@@ -56,13 +56,19 @@ pvc:
   accessMode: ReadWriteMany
   size: 10Gi
 
-# MCP: unchanged in this release and disabled; its shape is decided separately.
-service:
-  mcp:
-    enabled: false
-    port: 8765
+# MCP: openscad-mcp (an openscad-images image) as its own pod. No auth upstream, so it is
+# ClusterIP-only, reachable from this namespace + allowFromNamespaces, with no egress.
 mcp:
-  image:
-    repository: ""
-    tag: ""
-  command: []
+  enabled: false
+  image: ""                   # ghcr.io/mattr7m/openscad-mcp@sha256:… — required when enabled
+  port: 8000
+  renderTimeoutSeconds: 300
+  allowFromNamespaces:
+    - openscad-agent          # the client agents: http://<release>-mcp.<ns>.svc:8000/mcp
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "2"
+      memory: 4Gi

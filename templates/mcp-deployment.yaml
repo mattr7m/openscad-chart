@@ -1,0 +1,85 @@
+{{- if .Values.mcp.enabled }}
+{{- if not .Values.mcp.image }}
+{{- fail "mcp.image is required: pin an openscad-images release (openscad-mcp) by digest" }}
+{{- end }}
+# openscad-mcp: the agents' surface. Separate from the GUI pod so it can run non-root with a
+# read-only root and NO egress; it shares only the projects volume with the desktop.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-mcp
+  labels:
+    {{- include "openscad.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mcp
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "openscad.mcpSelector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "openscad.mcpSelector" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: {{ .Values.gui.pgid }}
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: openscad-mcp
+          image: {{ .Values.mcp.image | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          # The image bakes MCP_TRANSPORT=http, MCP_HOST=0.0.0.0, MCP_ALLOWED_PATHS=/openscad.
+          env:
+            - name: MCP_PORT
+              value: {{ .Values.mcp.port | quote }}
+            - name: MCP_RENDER_TIMEOUT
+              value: {{ .Values.mcp.renderTimeoutSeconds | quote }}
+          ports:
+            - name: mcp
+              containerPort: {{ .Values.mcp.port }}
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: mcp
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: mcp
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            failureThreshold: 6
+          securityContext:
+            {{- include "openscad.containerSecurity" . | nindent 12 }}
+            readOnlyRootFilesystem: true
+          resources:
+            {{- toYaml .Values.mcp.resources | nindent 12 }}
+          volumeMounts:
+            - name: projects
+              mountPath: /openscad
+            - name: tmp
+              mountPath: /tmp
+            - name: cache
+              mountPath: /home/mcp/.cache
+      volumes:
+        - name: projects
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}-projects
+        - name: tmp
+          emptyDir: {}
+        - name: cache
+          emptyDir: {}
+{{- end }}

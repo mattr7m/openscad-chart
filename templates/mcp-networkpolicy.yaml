@@ -1,0 +1,30 @@
+{{- if .Values.mcp.enabled }}
+# openscad-mcp has no authentication: only this namespace and the listed client-agent
+# namespaces may reach its port, and it gets NO egress at all (everything it needs was baked
+# in at build time — CI proves it runs with --network none).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-mcp
+  labels:
+    {{- include "openscad.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "openscad.mcpSelector" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector: {}
+        {{- range .Values.mcp.allowFromNamespaces }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ . }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.mcp.port }}
+  egress: []
+{{- end }}
