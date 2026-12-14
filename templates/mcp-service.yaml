@@ -1,0 +1,20 @@
+{{- if .Values.mcp.enabled }}
+# Cluster-internal only. The MCP endpoint must never be exposed on an Ingress: openscad-mcp
+# has no authentication, so network position (and the NetworkPolicy) is the only control.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-mcp
+  labels:
+    {{- include "openscad.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mcp
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "openscad.mcpSelector" . | nindent 4 }}
+  ports:
+    - name: mcp
+      port: {{ .Values.mcp.port }}
+      targetPort: mcp
+      protocol: TCP
+{{- end }}

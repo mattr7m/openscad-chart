@@ -1,11 +1,9 @@
-{{- if .Values.pvc.enabled }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: {{ .Release.Name }}-projects
   labels:
-    app.kubernetes.io/name: openscad
-    app.kubernetes.io/instance: {{ .Release.Name }}
+    {{- include "openscad.labels" . | nindent 4 }}
 spec:
   accessModes:
     - {{ .Values.pvc.accessMode }}
@@ -13,4 +11,3 @@ spec:
   resources:
     requests:
       storage: {{ .Values.pvc.size }}
-{{- end }}
