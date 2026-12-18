@@ -22,3 +22,9 @@ app.kubernetes.io/name: openscad
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/component: mcp
 {{- end }}
+
+{{- define "openscad.exportsSelector" -}}
+app.kubernetes.io/name: openscad
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/component: exports
+{{- end }}

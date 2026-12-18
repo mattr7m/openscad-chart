@@ -18,6 +18,8 @@ Part of the OpenSCAD stack — master task: [`mattr7m/kube-open-code-agent` `tas
 | `Deployment/<release>-mcp` *(mcp.enabled)* | `openscad-mcp` (by digest), non-root, read-only root |
 | `Service/<release>-mcp` *(mcp.enabled)* | `:8000/mcp`, ClusterIP only — never on an Ingress (no auth upstream) |
 | `NetworkPolicy/<release>-mcp` *(mcp.enabled)* | in: this namespace + `mcp.allowFromNamespaces`; out: **nothing** |
+| `Deployment` + `Service` `<release>-exports` *(exports.enabled)* | read-only nginx serving **only** `/openscad/blender/` on :8080 (no listings, no symlinks), for in-cluster importers such as Blender's `import_from_http`; ClusterIP, no Ingress |
+| `NetworkPolicy/<release>-exports` *(exports.enabled)* | in: only the `exports.allowFrom` pods (namespace **and** labels); out: **nothing** |
 
 Required values (the render fails without them): `image`, `oauth2Proxy.clientId`,
 `oauth2Proxy.existingSecret` (a Secret with keys `client-secret`, `cookie-secret`). A private

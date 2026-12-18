@@ -72,3 +72,18 @@ mcp:
     limits:
       cpu: "2"
       memory: 4Gi
+
+# exports: a read-only HTTP view of /openscad/blender/ for in-cluster importers (Blender's
+# import_from_http). ClusterIP only, no Ingress; admits only exports.allowFrom pods, no egress.
+# Clients reach it at http://<release>-exports.<ns>.svc:8080/<project>/<file>.
+exports:
+  enabled: false
+  image: nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+  allowFrom: []               # e.g. [{namespace: blender, podLabels: {app.kubernetes.io/component: mcp}}]
+  resources:
+    requests:
+      cpu: 10m
+      memory: 16Mi
+    limits:
+      memory: 64Mi
+
